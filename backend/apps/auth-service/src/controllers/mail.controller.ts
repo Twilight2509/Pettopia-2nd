@@ -1,6 +1,7 @@
 import { Controller } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { MailTemplateService } from '../services/mail.template.service';
+import { AppointmentReminderDetails } from 'src/common/mail.models';
 
 @Controller()
 export class MailController {
@@ -136,6 +137,17 @@ export class MailController {
     return this.mailService.sendAppointmentStatusUpdate(
       data.email,
       formattedAppointmentDetails,
+    );
+  }
+
+  @MessagePattern({ cmd: 'sendAppointmentReminder' })
+  async sendAppointmentReminder(
+    @Payload()
+    data: { email: string; appointmentDetails: AppointmentReminderDetails },
+  ) {
+    return this.mailService.sendAppointmentReminder(
+      data.email,
+      data.appointmentDetails,
     );
   }
 

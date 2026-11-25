@@ -7,6 +7,7 @@ import {
   ValidateNested,
   IsArray,
   ArrayNotEmpty,
+  IsDateString,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -61,6 +62,15 @@ export class CreateMedicalRecordDto {
   @IsString({ message: 'notes phải là chuỗi' })
   @MaxLength(2000, { message: 'notes không được vượt quá 2000 ký tự' })
   notes?: string;
+
+  @IsOptional()
+  @IsDateString({}, { message: 'follow_up_date phải đúng định dạng ngày (YYYY-MM-DD)' })
+  follow_up_date?: string;
+
+  @IsOptional()
+  @IsString({ message: 'follow_up_note phải là chuỗi' })
+  @MaxLength(500, { message: 'follow_up_note không được vượt quá 500 ký tự' })
+  follow_up_note?: string;
 
   @IsArray({ message: 'medications phải là mảng' })
   @ArrayNotEmpty({ message: 'medications không được để trống' })

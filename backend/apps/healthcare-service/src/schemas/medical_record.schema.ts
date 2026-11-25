@@ -92,6 +92,19 @@ export class MedicalRecord {
     maxlength: [2000, 'notes không được vượt quá 2000 ký tự'],
   })
   notes?: string;
+
+  @Prop({ type: Date, default: null, index: true })
+  follow_up_date?: Date | null;
+
+  @Prop({
+    type: String,
+    trim: true,
+    maxlength: [500, 'follow_up_note không được vượt quá 500 ký tự'],
+  })
+  follow_up_note?: string;
+
+  @Prop({ type: Date, default: null })
+  follow_up_reminder_sent_at?: Date | null;
 }
 
 export type MedicalRecordDocument = MedicalRecord & Document;

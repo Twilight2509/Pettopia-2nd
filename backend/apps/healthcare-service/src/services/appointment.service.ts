@@ -33,6 +33,8 @@ import {
   APPOINTMENT_USER_CANCELLABLE_STATUSES,
   APPOINTMENT_VET_BUSY_STATUSES,
 } from 'src/common/appointment.constants';
+import { RescheduleAppointmentInput } from 'src/common/appointment.models';
+import { AppointmentNotificationService } from './appointment-notification.service';
 
 @Injectable()
 export class AppointmentService {
@@ -51,6 +53,7 @@ export class AppointmentService {
     @InjectModel(Medication.name)
     private readonly medicationModel: Model<MedicationDocument>,
     private readonly ratingRepository: RatingRepository,
+    private readonly notificationService: AppointmentNotificationService,
   ) { }
 
   // Helper function để kiểm tra role (hỗ trợ cả string và array)
@@ -95,6 +98,18 @@ export class AppointmentService {
         'SHIFT_FULL',
       );
     }
+  }
+
+  /** Ngày tái khám: rỗng -> null (xoá), phải là ngày hợp lệ từ hôm nay trở đi */
+  private parseFollowUpDate(value?: string | null): Date | null {
+    if (value === undefined || value === null || value === '') return null;
+    const date = new Date(value);
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    if (Number.isNaN(date.getTime()) || date < todayStart) {
+      throw createRpcError(HttpStatus.BAD_REQUEST, 'Ngày tái khám phải là hôm nay hoặc trong tương lai', 'INVALID_FOLLOW_UP_DATE');
+    }
+    return date;
   }
 
   /** Bác sĩ phải thuộc phòng khám của lịch hẹn và không đang khám ca khác trong ngày */
@@ -282,6 +297,8 @@ export class AppointmentService {
         symptoms: data.symptoms,
         diagnosis: data.diagnosis,
         notes: data.notes,
+        follow_up_date: this.parseFollowUpDate(data.follow_up_date),
+        follow_up_note: data.follow_up_note,
       });
 
       const medicationsPayload = data.medications.map((m) => ({
@@ -1167,6 +1184,79 @@ export class AppointmentService {
     }
   }
 
+  async rescheduleAppointment(
+    input: RescheduleAppointmentInput,
+  ): Promise<Appointment> {
+    const { appointmentId, userId, role, clinicId, date, shiftId } = input;
+    try {
+      const appointment =
+        await this.appointmentRepositories.findById(appointmentId);
+      if (!appointment) {
+        throw createRpcError(HttpStatus.NOT_FOUND, 'Không tìm thấy lịch hẹn', 'APPOINTMENT_NOT_FOUND');
+      }
+
+      const isPartner = this.hasRole(role, 'Clinic') || this.isAdminOrStaff(role);
+      if (this.hasRole(role, 'Clinic') && !this.isAdminOrStaff(role)) {
+        if (appointment.clinic_id !== (clinicId || userId)) {
+          throw createRpcError(HttpStatus.FORBIDDEN, 'Bạn không có quyền đổi lịch hẹn của phòng khám khác', 'Forbidden');
+        }
+      } else if (!isPartner && appointment.user_id !== userId) {
+        throw createRpcError(HttpStatus.FORBIDDEN, 'Bạn không có quyền đổi lịch hẹn này', 'Forbidden');
+      }
+
+      if (!APPOINTMENT_USER_CANCELLABLE_STATUSES.includes(appointment.status)) {
+        throw createRpcError(HttpStatus.BAD_REQUEST, 'Chỉ có thể đổi lịch hẹn chưa check-in', 'INVALID_APPOINTMENT_STATUS');
+      }
+
+      const newDate = new Date(date);
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      if (Number.isNaN(newDate.getTime()) || newDate < todayStart) {
+        throw createRpcError(HttpStatus.BAD_REQUEST, 'Ngày hẹn mới phải là hôm nay hoặc trong tương lai', 'Bad Request');
+      }
+
+      const shiftRes = await lastValueFrom(
+        this.partnerService
+          .send({ cmd: 'getClinicShiftById' }, { clinic_id: appointment.clinic_id, shift_id: shiftId })
+          .pipe(timeout(5000)),
+      ).catch(() => null);
+      const shiftData = shiftRes?.data ?? shiftRes;
+      if (!shiftData?.shift) {
+        throw createRpcError(HttpStatus.BAD_REQUEST, 'Ca khám không tồn tại hoặc không thuộc phòng khám này', 'Bad Request');
+      }
+
+      const sameSlot =
+        shiftData.shift === appointment.shift &&
+        new Date(appointment.date).toDateString() === newDate.toDateString();
+      if (sameSlot) {
+        throw createRpcError(HttpStatus.BAD_REQUEST, 'Lịch hẹn mới trùng với lịch hiện tại', 'Bad Request');
+      }
+
+      await this.ensureShiftCapacity(appointment.clinic_id, shiftData, newDate, 1);
+
+      const updated = await this.appointmentRepositories.update(appointmentId, {
+        date: newDate,
+        shift: shiftData.shift,
+        // Khách tự đổi lịch -> phòng khám phải xác nhận lại
+        status: isPartner ? appointment.status : AppointmentStatus.Pending_Confirmation,
+        reminder_sent_at: null,
+      });
+      if (!updated) {
+        throw createRpcError(HttpStatus.INTERNAL_SERVER_ERROR, 'Không thể đổi lịch hẹn', 'Internal Server Error');
+      }
+
+      void this.notificationService.notify('sendAppointmentStatusUpdate', updated, {
+        status: isPartner
+          ? 'Phòng khám đã đổi lịch hẹn của bạn'
+          : 'Đã đổi lịch - chờ phòng khám xác nhận',
+      });
+      return updated;
+    } catch (error) {
+      if (error instanceof RpcException) throw error;
+      throw createRpcError(HttpStatus.INTERNAL_SERVER_ERROR, error.message || 'Lỗi khi đổi lịch hẹn', 'Internal Server Error');
+    }
+  }
+
   async cancelAppointment(
     appointmentId: string,
     cancelledByUserId: string,
@@ -2000,6 +2090,11 @@ export class AppointmentService {
         symptoms: updateData.symptoms,
         diagnosis: updateData.diagnosis,
         notes: updateData.notes,
+        follow_up_date:
+          updateData.follow_up_date === undefined
+            ? undefined
+            : this.parseFollowUpDate(updateData.follow_up_date),
+        follow_up_note: updateData.follow_up_note,
         updated_by: userId,
         updated_at: new Date(),
       };

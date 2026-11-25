@@ -18,6 +18,8 @@ import { VetInviteRepository } from 'src/repositories/invite.repositories';
 import { ClientProxy } from '@nestjs/microservices';
 import { lastValueFrom } from 'rxjs';
 import { createRpcError } from 'src/common/error.detail';
+import { AppointmentReminderDetails } from 'src/common/mail.models';
+import { escapeHtml } from 'src/common/mail.utils';
 
 @Injectable()
 export class MailTemplateService {
@@ -604,6 +606,72 @@ export class MailTemplateService {
       template,
       MailType.REMIND,
     );
+  }
+
+  async sendAppointmentReminder(
+    email: string,
+    details: AppointmentReminderDetails,
+  ) {
+    const isFollowUp = details.reminderType === 'follow_up';
+    const subject = isFollowUp
+      ? `Nhắc lịch tái khám - ${details.appointmentDate}`
+      : `Nhắc lịch hẹn ngày mai - ${details.appointmentDate}`;
+    return this.mailService.sendMail(
+      email,
+      subject,
+      this.getAppointmentReminderTemplate(details),
+      MailType.REMIND,
+    );
+  }
+
+  private getAppointmentReminderTemplate(
+    data: AppointmentReminderDetails,
+  ): string {
+    const isFollowUp = data.reminderType === 'follow_up';
+    const address = [
+      data.clinicAddress.description,
+      data.clinicAddress.ward,
+      data.clinicAddress.district,
+      data.clinicAddress.city,
+    ]
+      .filter(Boolean)
+      .map(escapeHtml)
+      .join(', ');
+    const servicesList = data.services
+      .filter(Boolean)
+      .map((s) => `<li>${escapeHtml(s)}</li>`)
+      .join('');
+
+    return `
+      <!DOCTYPE html>
+      <html>
+      <head><meta charset="UTF-8"><title>Nhắc lịch</title></head>
+      <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
+        <div style="background-color: #0d9488; color: white; padding: 20px; text-align: center; border-radius: 5px 5px 0 0;">
+          <h1 style="margin: 0;">${isFollowUp ? 'NHẮC LỊCH TÁI KHÁM' : 'NHẮC LỊCH HẸN'}</h1>
+        </div>
+        <div style="padding: 20px; border: 1px solid #ddd; border-top: none; border-radius: 0 0 5px 5px;">
+          <p>Xin chào <strong>${escapeHtml(data.userName)}</strong>,</p>
+          <p>${
+            isFollowUp
+              ? 'Bác sĩ đã hẹn thú cưng của bạn tái khám vào ngày mai. Vui lòng đặt lịch hoặc liên hệ phòng khám nếu chưa sắp xếp.'
+              : 'Pettopia xin nhắc bạn có lịch hẹn khám vào ngày mai.'
+          }</p>
+          <div style="background-color: #f0fdfa; padding: 15px; border-radius: 5px; margin: 15px 0;">
+            <p><strong>Ngày:</strong> ${escapeHtml(data.appointmentDate)}</p>
+            ${isFollowUp ? '' : `<p><strong>Ca khám:</strong> ${escapeHtml(data.appointmentTime)}</p>`}
+            <p><strong>Phòng khám:</strong> ${escapeHtml(data.clinicName)}</p>
+            ${address ? `<p><strong>Địa chỉ:</strong> ${address}</p>` : ''}
+            ${servicesList ? `<p><strong>Dịch vụ:</strong></p><ul>${servicesList}</ul>` : ''}
+            ${data.note ? `<p><strong>Ghi chú của bác sĩ:</strong> ${escapeHtml(data.note)}</p>` : ''}
+          </div>
+          ${isFollowUp ? '' : '<p>Nếu không thể đến, vui lòng đổi lịch hoặc huỷ lịch trên ứng dụng để nhường chỗ cho khách khác.</p>'}
+          <p>Trân trọng,<br>Đội ngũ Pettopia</p>
+          <p style="margin-top: 20px; font-size: 12px; color: #777; text-align: center;">Đây là email tự động, vui lòng không trả lời email này.</p>
+        </div>
+      </body>
+      </html>
+    `;
   }
 
   private getAppointmentStatusUpdateTemplate(data: {

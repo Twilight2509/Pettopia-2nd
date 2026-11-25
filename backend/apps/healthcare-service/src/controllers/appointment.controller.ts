@@ -6,6 +6,7 @@ import {
   CreateAppointmentDto,
   UpdateAppointmentStatusDto,
   CancelAppointmentDto,
+  RescheduleAppointmentDto,
   CreateAppointmentForCustomerDto,
 } from 'src/dto/appointment.dto';
 import { HttpStatus } from '@nestjs/common/enums';
@@ -123,6 +124,45 @@ export class AppointmentController {
         'AppointmentController.updateAppointmentStatus',
         error,
       );
+    }
+  }
+
+  @MessagePattern({ cmd: 'rescheduleAppointment' })
+  async rescheduleAppointment(
+    @Payload()
+    payload: {
+      appointmentId: string;
+      userId: string;
+      role: string | string[];
+      clinicId?: string;
+      data: RescheduleAppointmentDto;
+    },
+  ) {
+    try {
+      const { appointmentId, userId, role, clinicId, data } = payload;
+      if (!appointmentId || !userId) {
+        throw createRpcError(HttpStatus.BAD_REQUEST, 'Thiếu thông tin lịch hẹn hoặc người dùng', 'Bad Request');
+      }
+      if (!data?.date || !data?.shift_id) {
+        throw createRpcError(HttpStatus.BAD_REQUEST, 'Vui lòng chọn ngày và ca khám mới', 'Bad Request');
+      }
+
+      const result = await this.appointmentService.rescheduleAppointment({
+        appointmentId,
+        userId,
+        role,
+        clinicId,
+        date: data.date,
+        shiftId: data.shift_id,
+      });
+
+      return {
+        status: 'success',
+        message: 'Đổi lịch hẹn thành công',
+        data: result,
+      };
+    } catch (error) {
+      return handleRpcError('AppointmentController.rescheduleAppointment', error);
     }
   }
 

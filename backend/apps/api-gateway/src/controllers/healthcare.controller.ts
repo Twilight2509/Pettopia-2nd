@@ -126,6 +126,25 @@ export class HealthcareController {
 
   @UseGuards(JwtAuthGuard, RoleGuard)
   @Roles(Role.USER, Role.ADMIN, Role.STAFF, Role.CLINIC)
+  @Patch('/appointments/:id/reschedule')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async rescheduleAppointment(
+    @Param('id') appointmentId: string,
+    @UserToken('id') userId: string,
+    @UserToken('role') role: Role,
+    @UserToken('clinic_id') clinicId: string,
+    @Body() data: { date: string; shift_id: string },
+  ) {
+    return await lastValueFrom(
+      this.healthcareService.send(
+        { cmd: 'rescheduleAppointment' },
+        { appointmentId, userId, role, clinicId, data },
+      ),
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RoleGuard)
+  @Roles(Role.USER, Role.ADMIN, Role.STAFF, Role.CLINIC)
   @Patch('/appointments/:id/cancel')
   @HttpCode(HttpStatus.ACCEPTED)
   async cancelAppointment(

@@ -194,6 +194,9 @@ export class Appointment {
     required: false,
   })
   checked_in_at?: Date;
+
+  @Prop({ type: Date, default: null })
+  reminder_sent_at?: Date | null;
 }
 
 export type AppointmentDocument = Appointment & Document;

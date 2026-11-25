@@ -71,6 +71,14 @@ export class UpdateAppointmentStatusDto {
   cancel_reason?: string;
 }
 
+export class RescheduleAppointmentDto {
+  @IsDateString({}, { message: 'date phải đúng định dạng ngày (YYYY-MM-DD)' })
+  date: string;
+
+  @IsUUID('4', { message: 'shift_id phải là UUID v4 hợp lệ' })
+  shift_id: string;
+}
+
 export class CancelAppointmentDto {
   @IsOptional()
   @IsString({ message: 'cancel_reason phải là chuỗi' })

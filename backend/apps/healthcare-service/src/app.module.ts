@@ -7,6 +7,7 @@ import {
 import { AppointmentController } from './controllers/appointment.controller';
 import { AppointmentService } from './services/appointment.service';
 import { AppointmentSchedulerService } from './services/appointment-scheduler.service';
+import { AppointmentNotificationService } from './services/appointment-notification.service';
 import { AppointmentRepository } from './repositories/appointment.repositories';
 import { RatingRepository } from './repositories/rating.repositories';
 import { Appointment, AppointmentSchema } from './schemas/appoinment.schema';
@@ -109,6 +110,7 @@ import { PrometheusService } from './services/prometheus.service';
   providers: [
     AppointmentService,
     AppointmentSchedulerService,
+    AppointmentNotificationService,
     AppointmentRepository,
     RatingRepository,
     PrometheusService,

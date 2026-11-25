@@ -278,6 +278,25 @@ export class AppointmentRepository {
     return result.modifiedCount;
   }
 
+  /** Nhận 1 lịch cần nhắc (đặt reminder_sent_at nguyên tử để không gửi trùng giữa nhiều instance) */
+  async claimNextReminder(
+    from: Date,
+    to: Date,
+    statuses: string[],
+  ): Promise<Appointment | null> {
+    return this.appointmentModel
+      .findOneAndUpdate(
+        {
+          date: { $gte: from, $lt: to },
+          status: { $in: statuses },
+          reminder_sent_at: null,
+        },
+        { $set: { reminder_sent_at: new Date() } },
+        { new: true },
+      )
+      .lean();
+  }
+
   async findById(id: string): Promise<Appointment | null> {
     try {
       return this.appointmentModel.findOne({ id }).lean();
